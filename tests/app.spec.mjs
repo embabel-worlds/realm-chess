@@ -582,6 +582,16 @@ test("the chart is drawn when its tab is shown and again when the panel's width 
   expect(await page.evaluate(() => window.__errors)).toEqual([]);
 });
 
+test("a dash in the table says whether the share was under 3% or the column had no figures", async ({ page }) => {
+  await popularity(page, shares({ Nc6: [...Array(8).fill(30), null], Nf6: [null, ...Array(7).fill(20), null] }));
+  await page.locator("details.poptable summary").click();
+  const cells = page.locator('table.popgrid tr[data-move="Nf6"] td:not(.mv)');
+  await expect(cells.first()).toHaveText("\u2013");
+  await expect(cells.first()).toHaveAttribute("title", "Nf6 in under 1000: under 3% of games");
+  await expect(cells.last()).toHaveAttribute("title", "No figures for 2500+");
+  await expect(page.locator("details.poptable > div.note")).toHaveText("\u2013 is under 3% of a column's games, or a column with no figures.");
+});
+
 test("the figures are named by what was asked, though the choice changed before they came", async ({ page }) => {
   await popularity(page, null, 600);
   await page.click("#popBtn");
