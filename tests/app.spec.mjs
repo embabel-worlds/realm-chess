@@ -493,6 +493,50 @@ test("popularity compares a move's share across rating bands, or across time con
   await expect(page.locator("table.popgrid tr").first().locator("th")).toHaveCount(speeds.size + 1);
 });
 
+/* The popularity tab, asked for blitz after 1. e4, with [answer] in place of the captured one when given. */
+async function popularity(page, answer) {
+  const k = key("MovesByRating", { fen: E4, speed: "blitz", minShare: 3 });
+  await open(page, answer ? withView(k, answer) : {}, {}, link("e4", 1));
+  await expect(moves(page).first()).toBeVisible();
+  await tab(page, "popularity");
+  await page.selectOption("#popSpeed", "blitz");
+  await page.click("#popBtn");
+  await expect(page.locator(".popchart svg path").first()).toBeAttached();
+  return rowsOf(k);
+}
+const BANDS = ["under 1000", "1000-1199", "1200-1399", "1400-1599", "1600-1799", "1800-1999", "2000-2199", "2200-2499", "2500+"];
+
+for (const width of [1280, 900, 480]) {
+  test(`the rating bands can be read, and all of them are in the panel, in a window ${width} wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await popularity(page);
+    // As drawn on the screen, after any scaling of the picture.
+    const texts = await page.locator(".popchart svg text").evaluateAll((all) => all.map((t) => {
+      const box = t.getBoundingClientRect();
+      return { said: t.textContent, size: parseFloat(getComputedStyle(t).fontSize) * t.getScreenCTM().a, left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+    }));
+    expect(texts.filter((t) => t.size < 10).map((t) => t.said)).toEqual([]);
+    const overlaps = texts.flatMap((a, i) => texts.slice(i + 1)
+      .filter((b) => a.left < b.right && b.left < a.right && a.top + 2 < b.bottom && b.top + 2 < a.bottom).map((b) => `${a.said} / ${b.said}`));
+    expect(overlaps).toEqual([]);
+    await page.locator("details.poptable summary").click();
+    const table = await page.locator(".popwrap").evaluate((e) => ({ needs: e.scrollWidth, has: e.clientWidth }));
+    expect(table.needs).toBeLessThanOrEqual(table.has);
+  });
+}
+
+test("a rating band with no figures keeps its place, in the chart and in the table", async ({ page }) => {
+  const all = rowsOf(key("MovesByRating", { fen: E4, speed: "blitz", minShare: 3 }));
+  await popularity(page, { rows: all.filter((r) => !["1400-1599", "1600-1799"].includes(r.rating)) });
+  const heads = page.locator("table.popgrid tr").first().locator("th:not(.mv)");
+  expect(await heads.evaluateAll((ths) => ths.map((th) => th.title))).toEqual(BANDS);
+  // A line stops at the gap and starts again after it.
+  const lines = await page.locator(".popchart svg path").evaluateAll((ps) => ps.map((p) => (p.getAttribute("d").match(/M/g) || []).length));
+  expect(new Set(lines)).toEqual(new Set([2]));
+  await page.locator(".popchart svg rect").nth(3).hover();
+  await expect(page.locator(".popchart .tip b")).toHaveText("Rated 1400-1599");
+});
+
 /* ── Running as a captured app ── */
 
 test("the page asks for nothing over the network: board, sprites, styles and fonts are all in the document", async ({ page }) => {
