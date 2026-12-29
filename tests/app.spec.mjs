@@ -493,10 +493,11 @@ test("popularity compares a move's share across rating bands, or across time con
   await expect(page.locator("table.popgrid tr").first().locator("th")).toHaveCount(speeds.size + 1);
 });
 
-/* The popularity tab, asked for blitz after 1. e4, with [answer] in place of the captured one when given. */
-async function popularity(page, answer) {
+/* The popularity tab, asked for blitz after 1. e4, with [answer] in place of the captured one when given, and
+ * [delay] ms late. */
+async function popularity(page, answer, delay = 0) {
   const k = key("MovesByRating", { fen: E4, speed: "blitz", minShare: 3 });
-  await open(page, answer ? withView(k, answer) : {}, {}, link("e4", 1));
+  await open(page, answer ? withView(k, answer) : {}, { [byView[k].callKey]: delay }, link("e4", 1));
   await expect(moves(page).first()).toBeVisible();
   await tab(page, "popularity");
   await page.selectOption("#popSpeed", "blitz");
@@ -506,19 +507,24 @@ async function popularity(page, answer) {
 }
 const BANDS = ["under 1000", "1000-1199", "1200-1399", "1400-1599", "1600-1799", "1800-1999", "2000-2199", "2200-2499", "2500+"];
 
+/* An answer for [popularity]: each move's share in each band, null where it has no figures. */
+const shares = (table) => ({ rows: Object.entries(table).flatMap(([move, of]) => of.map((pctOfGames, i) => ({
+  band: i, rating: BANDS[i], move, pctOfGames, games: 1000, scored: 0.5 })).filter((r) => r.pctOfGames !== null)) });
+/* The chart's words as drawn on the screen, after any scaling of the picture. */
+const drawnTexts = (page) => page.locator(".popchart svg text").evaluateAll((all) => all.map((t) => {
+  const box = t.getBoundingClientRect();
+  return { said: t.textContent, size: parseFloat(getComputedStyle(t).fontSize) * t.getScreenCTM().a, left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+}));
+const overlapping = (texts) => texts.flatMap((a, i) => texts.slice(i + 1)
+  .filter((b) => a.left < b.right && b.left < a.right && a.top + 2 < b.bottom && b.top + 2 < a.bottom).map((b) => `${a.said} / ${b.said}`));
+
 for (const width of [1280, 900, 480]) {
   test(`the rating bands can be read, and all of them are in the panel, in a window ${width} wide`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
     await popularity(page);
-    // As drawn on the screen, after any scaling of the picture.
-    const texts = await page.locator(".popchart svg text").evaluateAll((all) => all.map((t) => {
-      const box = t.getBoundingClientRect();
-      return { said: t.textContent, size: parseFloat(getComputedStyle(t).fontSize) * t.getScreenCTM().a, left: box.left, right: box.right, top: box.top, bottom: box.bottom };
-    }));
+    const texts = await drawnTexts(page);
     expect(texts.filter((t) => t.size < 10).map((t) => t.said)).toEqual([]);
-    const overlaps = texts.flatMap((a, i) => texts.slice(i + 1)
-      .filter((b) => a.left < b.right && b.left < a.right && a.top + 2 < b.bottom && b.top + 2 < a.bottom).map((b) => `${a.said} / ${b.said}`));
-    expect(overlaps).toEqual([]);
+    expect(overlapping(texts)).toEqual([]);
     await page.locator("details.poptable summary").click();
     const table = await page.locator(".popwrap").evaluate((e) => ({ needs: e.scrollWidth, has: e.clientWidth }));
     expect(table.needs).toBeLessThanOrEqual(table.has);
@@ -535,6 +541,45 @@ test("a rating band with no figures keeps its place, in the chart and in the tab
   expect(new Set(lines)).toEqual(new Set([2]));
   await page.locator(".popchart svg rect").nth(3).hover();
   await expect(page.locator(".popchart .tip b")).toHaveText("Rated 1400-1599");
+});
+
+test("labels of lines that stop at neighbouring bands don't cover each other", async ({ page }) => {
+  await popularity(page, shares({
+    Nc6: Array(9).fill(30),
+    Nf6: [20, 20, 20, 20, 20, 20, 20, 30, null],
+    Nh6: [40, 40, 40, 40, 40, 40, 31, null, null],
+    "Nbxd7+": [5, 5, 5, 5, 5, 5, 5, 5, 29],
+  }));
+  const texts = await drawnTexts(page);
+  expect(texts.map((t) => t.said)).toContain("Nf6 30%");
+  expect(overlapping(texts)).toEqual([]);
+});
+
+test("a move played in every game of every band fits the panel, in the chart and in the table", async ({ page }) => {
+  await popularity(page, shares({ "exd8=Q+": Array(9).fill(100) }));
+  const panel = await page.locator(".popchart").boundingBox();
+  const texts = await drawnTexts(page);
+  expect(texts.filter((t) => t.left < panel.x || t.right > panel.x + panel.width).map((t) => t.said)).toEqual([]);
+  await page.locator("details.poptable summary").click();
+  const table = await page.locator(".popwrap").evaluate((e) => ({ needs: e.scrollWidth, has: e.clientWidth }));
+  expect(table.needs).toBeLessThanOrEqual(table.has);
+});
+
+test("the chart is drawn when its tab is shown and again when the panel's width changes, with no error", async ({ page }) => {
+  await page.addInitScript(() => { window.__errors = []; addEventListener("error", (e) => window.__errors.push(e.message)); });
+  await popularity(page, null, 300);
+  await page.click("#popBtn"); // asked again, and the tab left before the answer
+  await tab(page, "plans");
+  await expect(page.locator("#popBtn")).toBeEnabled();
+  await expect(page.locator(".popchart svg")).toHaveCount(0);
+  await tab(page, "popularity");
+  const fits = () => page.locator(".popchart").evaluate((e) => [...e.querySelectorAll("svg")].map((svg) => svg.getAttribute("width") === String(Math.floor(e.clientWidth))));
+  await expect.poll(fits).toEqual([true]);
+  const before = await page.locator(".popchart svg").getAttribute("width");
+  await page.setViewportSize({ width: 700, height: 1000 });
+  await expect.poll(fits).toEqual([true]);
+  expect(await page.locator(".popchart svg").getAttribute("width")).not.toBe(before);
+  expect(await page.evaluate(() => window.__errors)).toEqual([]);
 });
 
 /* ── Running as a captured app ── */

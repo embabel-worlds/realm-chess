@@ -880,7 +880,9 @@ async function askPopularity() {
       tr.append(mv);
       for (const c of cols) {
         const r = rows.find((x) => x.move === m && colKey(x) === c);
-        const td = el("td", null, r ? `${Math.round(r.pctOfGames)}%` : "\u2013");
+        // "100" goes without its sign: nine of "100%" are wider than the panel.
+        const pct = r && Math.round(r.pctOfGames);
+        const td = el("td", null, r ? (pct === 100 ? "100" : `${pct}%`) : "\u2013");
         if (r) {
           td.style.background = `rgba(99,192,201,${Math.min(0.85, r.pctOfGames / 100 + 0.05)})`;
           td.style.color = r.pctOfGames > 55 ? "#06121c" : "";
@@ -930,7 +932,8 @@ function popChart(cols, colTitles, series) {
     const width = Math.floor(wrap.clientWidth);
     if (width === drawn || width === 0) return;
     drawn = width;
-    drawPopChart(wrap, Math.max(width, 260), cols, colTitles, series);
+    // In the next frame: drawing here changes the observed height, which the browser reports as an error.
+    requestAnimationFrame(() => drawPopChart(wrap, Math.max(width, 260), cols, colTitles, series));
   }).observe(wrap);
   return wrap;
 }
@@ -938,7 +941,7 @@ function popChart(cols, colTitles, series) {
 function drawPopChart(wrap, W, cols, colTitles, series) {
   // The right margin holds the longest end label, at 13px in a fixed-width font.
   const longest = Math.max(...series.map((s) => s.move.length)) + " 100%".length;
-  const H = 260, L = 36, R = Math.ceil(longest * 7.9) + 12, T = 12, B = 28;
+  const H = 260, L = 40, R = Math.ceil(longest * 7.9) + 12, T = 12, B = 28;
   const pw = W - L - R, ph = H - T - B;
   const peak = Math.max(...series.flatMap((s) => s.points.filter(Boolean).map((p) => p.pct)), 1);
   const yMax = peak > 60 ? 100 : Math.ceil(peak / 10) * 10;
@@ -977,14 +980,10 @@ function drawPopChart(wrap, W, cols, colTitles, series) {
     const li = s.points.map((p, i) => (p ? i : -1)).filter((i) => i >= 0).pop();
     return li === undefined ? null : { s, i: li, y0: y(s.points[li].pct), pct: s.points[li].pct };
   }).filter(Boolean).sort((a, b) => a.y0 - b.y0);
-  // Only labels at the same column can meet. Pushed down first, then back up from the axis.
-  for (const i of new Set(ends.map((e) => e.i))) {
-    const here = ends.filter((e) => e.i === i);
-    let edge = -Infinity;
-    for (const e of here) { e.y = Math.max(e.y0, edge + 14); edge = e.y; }
-    edge = T + ph + 14;
-    for (const e of here.reverse()) { e.y = Math.min(e.y, edge - 14); edge = e.y; }
-  }
+  // Labels meet when their widths do, at one column or at neighbouring ones. Pushed down first, then back up from the axis.
+  const meets = (a) => (b) => Math.abs(x(a.i) - x(b.i)) < longest * 7.9;
+  ends.forEach((e, k) => { e.y = Math.max(e.y0, ...ends.slice(0, k).filter(meets(e)).map((o) => o.y + 14)); });
+  ends.reverse().forEach((e, k) => { e.y = Math.min(e.y, T + ph, ...ends.slice(0, k).filter(meets(e)).map((o) => o.y - 14)); });
   for (const e of ends) {
     const lx = x(e.i) + 10;
     if (Math.abs(e.y - e.y0) > 2) svg.append(svgEl("line", { x1: x(e.i) + 5, y1: e.y0, x2: lx - 2, y2: e.y - 3, stroke: "var(--axis)", "stroke-width": 1 }));
