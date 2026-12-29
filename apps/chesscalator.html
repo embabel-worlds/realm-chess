@@ -851,6 +851,8 @@ function comparePopularity() {
 async function askPopularity() {
   const seq = analysisSeq;
   const byRating = $("popAxis").value === "rating";
+  // Named now: the choice can change before the answer comes.
+  const what = byRating ? `by rating, ${$("popSpeed").selectedOptions[0].textContent}` : `by time control, rated ${$("popBand").selectedOptions[0].textContent}`;
   $("popBtn").disabled = true;
   state("popularity", "Asking Lichess, one column at a time \u2014 about ten seconds for a new position.", "note");
   try {
@@ -894,7 +896,6 @@ async function askPopularity() {
       }
       t.append(tr);
     }
-    const what = byRating ? `by rating, ${$("popSpeed").selectedOptions[0].textContent}` : `by time control, rated ${$("popBand").selectedOptions[0].textContent}`;
     const wrap = el("div", "popwrap"); wrap.append(t);
     // Five lines at most: the palette is validated for five, and more turns a chart into noise —
     // the table below still lists every move.
@@ -905,7 +906,7 @@ async function askPopularity() {
     }));
     const chart = popChart(cols, { axis: byRating ? "rating" : "time control", short, full: (c) => (byRating ? `Rated ${c}` : c) }, series);
     const table = el("details", "poptable");
-    table.append(el("summary", "note", "Table"), wrap);
+    table.append(el("summary", "note", "Table"), wrap, el("div", "note", "\u2013 is under 3% of a column's games, or a column with no figures."));
     $("popularity").replaceChildren(el("div", "note", `Share of Lichess games from this position, ${what}.${skipped}`), chart, table);
   } catch (e) {
     if (seq !== analysisSeq) return;
