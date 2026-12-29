@@ -62,7 +62,7 @@ table.movestab button.more:hover{color:var(--cyan);}
  * Colour is never the only cue — each line is labelled at its end and in the legend. */
 .popchart{--s1:#3987e5;--s2:#d95926;--s3:#199e70;--s4:#c98500;--s5:#d55181;--grid:#262634;--axis:#8a8f98;
           position:relative;margin-top:8px;}
-.popchart svg{width:100%;height:auto;display:block;overflow:visible;}
+.popchart svg{max-width:100%;display:block;overflow:visible;}
 .popchart .legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.78rem;color:var(--text);margin-bottom:4px;}
 .popchart .legend span{display:inline-flex;align-items:center;gap:6px;font-family:ui-monospace,Menlo,monospace;}
 .popchart .legend i{display:inline-block;width:14px;height:2px;border-radius:1px;}
@@ -71,10 +71,10 @@ table.movestab button.more:hover{color:var(--cyan);}
 .popchart .tip b{font-weight:600;} .popchart .tip .sw{display:inline-block;width:10px;height:2px;margin-right:6px;vertical-align:middle;}
 .popchart .tip .muted{color:var(--dim);}
 details.poptable{margin-top:8px;} details.poptable summary{cursor:pointer;}
-table.popgrid{border-collapse:collapse;font-size:.8rem;font-variant-numeric:tabular-nums;margin-top:6px;}
-table.popgrid th{color:var(--dim);font-weight:500;font-size:.7rem;padding:3px 6px;text-align:center;white-space:nowrap;}
+table.popgrid{border-collapse:collapse;width:100%;font-size:.76rem;font-variant-numeric:tabular-nums;margin-top:6px;}
+table.popgrid th{color:var(--dim);font-weight:500;font-size:.7rem;padding:3px 1px;text-align:center;white-space:nowrap;}
 table.popgrid th.mv{text-align:left;}
-table.popgrid td{padding:4px 5px;text-align:center;border:1px solid var(--bg);min-width:38px;}
+table.popgrid td{padding:4px 1px;text-align:center;border:1px solid var(--bg);}
 table.popgrid td.mv{text-align:left;font-family:ui-monospace,Menlo,monospace;color:var(--cyan);border:0;}
 .panel{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px;}
 #board{width:100%;aspect-ratio:1/1;}
