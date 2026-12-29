@@ -582,6 +582,15 @@ test("the chart is drawn when its tab is shown and again when the panel's width 
   expect(await page.evaluate(() => window.__errors)).toEqual([]);
 });
 
+test("the figures are named by what was asked, though the choice changed before they came", async ({ page }) => {
+  await popularity(page, null, 600);
+  await page.click("#popBtn");
+  await page.waitForTimeout(100);
+  await page.selectOption("#popSpeed", "bullet");
+  await expect(page.locator(".popchart svg path").first()).toBeAttached();
+  await expect(page.locator("#popularity > .note")).toContainText("by rating, blitz");
+});
+
 /* ── Running as a captured app ── */
 
 test("the page asks for nothing over the network: board, sprites, styles and fonts are all in the document", async ({ page }) => {
