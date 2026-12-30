@@ -851,6 +851,8 @@ function comparePopularity() {
 async function askPopularity() {
   const seq = analysisSeq;
   const byRating = $("popAxis").value === "rating";
+  // Named now: the choice can change before the answer comes.
+  const what = byRating ? `by rating, ${$("popSpeed").selectedOptions[0].textContent}` : `by time control, rated ${$("popBand").selectedOptions[0].textContent}`;
   $("popBtn").disabled = true;
   state("popularity", "Asking Lichess, one column at a time \u2014 about ten seconds for a new position.", "note");
   try {
@@ -863,9 +865,8 @@ async function askPopularity() {
     const skipped = answer.value && answer.value.warnings.length ? ` Not every column arrived: ${answer.value.warnings[0].message}.` : "";
     if (rows.length === 0) return state("popularity", ["No Lichess games from this position in that selection." + skipped, statusWords("lichess")].filter(Boolean).join(" "), "note");
     const colKey = (r) => (byRating ? r.rating : r.timeControl);
-    const cols = [...new Set(rows.map(colKey))];
-    if (byRating) cols.sort((a, b) => rows.find((r) => r.rating === a).band - rows.find((r) => r.rating === b).band);
-    else cols.sort((a, b) => SPEED_ORDER.indexOf(a) - SPEED_ORDER.indexOf(b));
+    // Every column, with or without figures: one left out would put its neighbours side by side.
+    const cols = byRating ? [...$("popBand").options].map((o) => o.textContent) : SPEED_ORDER;
     const moves = [...new Set(rows.map((r) => r.move))]
       .map((m) => ({ m, peak: Math.max(...rows.filter((r) => r.move === m).map((r) => r.pctOfGames)) }))
       .sort((a, b) => b.peak - a.peak).slice(0, 8).map((x) => x.m);
@@ -881,17 +882,20 @@ async function askPopularity() {
       tr.append(mv);
       for (const c of cols) {
         const r = rows.find((x) => x.move === m && colKey(x) === c);
-        const td = el("td", null, r ? `${Math.round(r.pctOfGames)}%` : "");
+        // "100" goes without its sign: nine of "100%" are wider than the panel.
+        const pct = r && Math.round(r.pctOfGames);
+        const td = el("td", null, r ? (pct === 100 ? "100" : `${pct}%`) : "\u2013");
         if (r) {
           td.style.background = `rgba(99,192,201,${Math.min(0.85, r.pctOfGames / 100 + 0.05)})`;
           td.style.color = r.pctOfGames > 55 ? "#06121c" : "";
           td.title = `${m} in ${c}: ${r.games.toLocaleString()} games, scored ${Math.round((r.scored ?? 0) * 100)}% for the side that played it`;
+        } else {
+          td.title = rows.some((x) => colKey(x) === c) ? `${m} in ${c}: under 3% of games` : `No figures for ${c}`;
         }
         tr.append(td);
       }
       t.append(tr);
     }
-    const what = byRating ? `by rating, ${$("popSpeed").selectedOptions[0].textContent}` : `by time control, rated ${$("popBand").selectedOptions[0].textContent}`;
     const wrap = el("div", "popwrap"); wrap.append(t);
     // Five lines at most: the palette is validated for five, and more turns a chart into noise —
     // the table below still lists every move.
@@ -902,7 +906,7 @@ async function askPopularity() {
     }));
     const chart = popChart(cols, { axis: byRating ? "rating" : "time control", short, full: (c) => (byRating ? `Rated ${c}` : c) }, series);
     const table = el("details", "poptable");
-    table.append(el("summary", "note", "Table"), wrap);
+    table.append(el("summary", "note", "Table"), wrap, el("div", "note", "\u2013 is under 3% of a column's games, or a column with no figures."));
     $("popularity").replaceChildren(el("div", "note", `Share of Lichess games from this position, ${what}.${skipped}`), chart, table);
   } catch (e) {
     if (seq !== analysisSeq) return;
@@ -922,24 +926,45 @@ const svgEl = (tag, attrs = {}) => { const e = document.createElementNS(SVG_NS, 
 
 function popChart(cols, colTitles, series) {
   // series: [{ move, colour, points: [{ col, pct, games, scored } | null] }]
-  const W = 640, H = 260, L = 42, R = 104, T = 12, B = 28;
+  const wrap = el("div", "popchart");
+  // Drawn at the panel's own width, and again when that changes: scaling a wider picture down shrank its text past reading.
+  let drawn = 0;
+  new ResizeObserver(() => {
+    const width = Math.floor(wrap.clientWidth);
+    if (width === drawn || width === 0) return;
+    drawn = width;
+    // In the next frame: drawing here changes the observed height, which the browser reports as an error.
+    requestAnimationFrame(() => drawPopChart(wrap, Math.max(width, 260), cols, colTitles, series));
+  }).observe(wrap);
+  return wrap;
+}
+
+function drawPopChart(wrap, W, cols, colTitles, series) {
+  // The right margin holds the longest end label, at 13px in a fixed-width font.
+  const longest = Math.max(...series.map((s) => s.move.length)) + " 100%".length;
+  const H = 260, L = 40, R = Math.ceil(longest * 7.9) + 12, T = 12, B = 28;
   const pw = W - L - R, ph = H - T - B;
   const peak = Math.max(...series.flatMap((s) => s.points.filter(Boolean).map((p) => p.pct)), 1);
   const yMax = peak > 60 ? 100 : Math.ceil(peak / 10) * 10;
   const ticks = yMax === 100 ? [0, 25, 50, 75, 100] : Array.from({ length: yMax / 10 + 1 }, (_, i) => i * 10).filter((v, i, a) => a.length <= 6 || i % 2 === 0);
   const x = (i) => L + (cols.length === 1 ? pw / 2 : (pw * i) / (cols.length - 1));
   const y = (v) => T + ph - (ph * v) / yMax;
-  const wrap = el("div", "popchart");
   const legend = el("div", "legend");
   for (const s of series) { const sp = el("span"); const key = el("i"); key.style.background = s.colour; sp.append(key, s.move); legend.append(sp); }
-  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Share of games by ${colTitles.axis}` });
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": `Share of games by ${colTitles.axis}` });
   for (const t of ticks) {
     svg.append(svgEl("line", { x1: L, x2: W - R, y1: y(t), y2: y(t), stroke: "var(--grid)", "stroke-width": 1 }));
     const lbl = svgEl("text", { x: L - 6, y: y(t) + 4, "text-anchor": "end", "font-size": 12, fill: "var(--axis)" }); lbl.textContent = `${t}%`; svg.append(lbl);
   }
+  // Every column is named when the names fit, or else every second one, and so on.
+  const names = cols.map(colTitles.short);
+  const fits = (n) => names.every((name, i) => i % n || i + n >= names.length || (name.length + names[i + n].length) * 3.6 + 6 <= x(i + n) - x(i));
+  let every = 1;
+  while (every < cols.length && !fits(every)) every++;
   cols.forEach((c, i) => {
+    if (i % every) return;
     const lbl = svgEl("text", { x: x(i), y: H - 6, "text-anchor": "middle", "font-size": 12, fill: "var(--axis)" });
-    lbl.textContent = colTitles.short(c); svg.append(lbl);
+    lbl.textContent = names[i]; svg.append(lbl);
   });
   // Lines, then markers on top, each marker ringed in the surface colour so crossings stay legible.
   for (const s of series) {
@@ -956,12 +981,15 @@ function popChart(cols, colTitles, series) {
     const li = s.points.map((p, i) => (p ? i : -1)).filter((i) => i >= 0).pop();
     return li === undefined ? null : { s, i: li, y0: y(s.points[li].pct), pct: s.points[li].pct };
   }).filter(Boolean).sort((a, b) => a.y0 - b.y0);
-  let last = -Infinity;
-  for (const e of ends) { e.y = Math.max(e.y0, last + 13); last = e.y; }
+  // Labels meet when their widths do, at one column or at neighbouring ones. Pushed down first, then back up from the axis.
+  const meets = (a) => (b) => Math.abs(x(a.i) - x(b.i)) < longest * 7.9;
+  ends.forEach((e, k) => { e.y = Math.max(e.y0, ...ends.slice(0, k).filter(meets(e)).map((o) => o.y + 14)); });
+  ends.reverse().forEach((e, k) => { e.y = Math.min(e.y, T + ph, ...ends.slice(0, k).filter(meets(e)).map((o) => o.y - 14)); });
   for (const e of ends) {
     const lx = x(e.i) + 10;
     if (Math.abs(e.y - e.y0) > 2) svg.append(svgEl("line", { x1: x(e.i) + 5, y1: e.y0, x2: lx - 2, y2: e.y - 3, stroke: "var(--axis)", "stroke-width": 1 }));
-    const t = svgEl("text", { x: lx, y: e.y + 4, "font-size": 13, fill: "var(--text)", "font-family": "ui-monospace,Menlo,monospace" });
+    const t = svgEl("text", { x: lx, y: e.y + 4, "font-size": 13, fill: "var(--text)", "font-family": "ui-monospace,Menlo,monospace",
+      stroke: "var(--surface)", "stroke-width": 3, "paint-order": "stroke" }); // legible where the line ends short of the last column
     t.textContent = `${e.s.move} ${Math.round(e.pct)}%`; svg.append(t);
   }
   // Hover: a column-wide target per column (wider than any mark), a crosshair, and the shares there.
@@ -990,8 +1018,7 @@ function popChart(cols, colTitles, series) {
     hit.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); tip.hidden = true; });
     svg.append(hit);
   });
-  wrap.append(legend, svg, tip);
-  return wrap;
+  wrap.replaceChildren(legend, svg, tip);
 }
 
 /* Player look-ups read Lichess's streamed (NDJSON) answers, which the appliance now reads whole. */
